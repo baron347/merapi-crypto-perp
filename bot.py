@@ -191,6 +191,8 @@ def send_order(state, symbol, side, qty, position_effect):
     except Exception as e:  # noqa: BLE001
         log(f"ORDER-ERROR {tag} {side} {fmt_qty(symbol, qty)} {symbol} {position_effect}: {e}")
         return False
+    if isinstance(resp.get("order"), dict):
+        resp = resp["order"]
     status = str(resp.get("status", "")).lower()
     if resp.get("id") and status not in ("rejected", "failed"):
         state["orders_accepted"] += 1
