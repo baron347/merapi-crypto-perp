@@ -20,6 +20,7 @@ Optional env overrides (operational only): CHUNK_NOTIONAL, MAX_ORDERS_CYCLE,
 DRY_RUN=1 (one cycle, no orders, exit).
 """
 import json
+import math
 import os
 import subprocess
 import sys
@@ -149,8 +150,20 @@ def get_open_order_symbols():
     return open_syms
 
 
-def fmt_qty(qty):
-    s = f"{qty:.6f}".rstrip("0").rstrip(".")
+QTY_INCREMENT = {
+    "BTC-PERP.HYPERLIQUID": 0.00001,
+    "ETH-PERP.HYPERLIQUID": 0.0001,
+    "SOL-PERP.HYPERLIQUID": 0.01,
+    "XRP-PERP.HYPERLIQUID": 1.0,
+}
+
+
+def fmt_qty(symbol, qty):
+    inc = QTY_INCREMENT.get(symbol, 0.000001)
+    steps = math.floor(qty / inc + 1e-9)
+    value = steps * inc
+    decimals = max(0, -int(math.floor(math.log10(inc)))) if inc < 1 else 0
+    s = f"{value:.{decimals}f}".rstrip("0").rstrip(".")
     return s if s else "0"
 
 
@@ -167,26 +180,26 @@ def send_order(state, symbol, side, qty, position_effect):
         "side": side,
         "type": "market",
         "time_in_force": "gtc",
-        "qty": fmt_qty(qty),
+        "qty": fmt_qty(symbol, qty),
         "position_effect": position_effect,
     }
     if DRY_RUN:
-        log(f"DRY-RUN order {tag} {side} {fmt_qty(qty)} {symbol} {position_effect}")
+        log(f"DRY-RUN order {tag} {side} {fmt_qty(symbol, qty)} {symbol} {position_effect}")
         return True
     try:
         resp = http("POST", f"{API}/v1/orders", body=body, auth=True, retries=0)
     except Exception as e:  # noqa: BLE001
-        log(f"ORDER-ERROR {tag} {side} {fmt_qty(qty)} {symbol} {position_effect}: {e}")
+        log(f"ORDER-ERROR {tag} {side} {fmt_qty(symbol, qty)} {symbol} {position_effect}: {e}")
         return False
     status = str(resp.get("status", "")).lower()
     if resp.get("id") and status not in ("rejected", "failed"):
         state["orders_accepted"] += 1
         save_state(state)
-        log(f"ORDER {tag} {side} {fmt_qty(qty)} {symbol} {position_effect} "
+        log(f"ORDER {tag} {side} {fmt_qty(symbol, qty)} {symbol} {position_effect} "
             f"status={status} filled={resp.get('filled_qty')} "
             f"avg={resp.get('avg_fill_price')}")
         return True
-    log(f"ORDER-REJECTED {tag} {side} {fmt_qty(qty)} {symbol} "
+    log(f"ORDER-REJECTED {tag} {side} {fmt_qty(symbol, qty)} {symbol} "
         f"{position_effect}: {json.dumps(resp)[:300]}")
     return False
 
